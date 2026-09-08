@@ -1,0 +1,13 @@
+{
+    "name": "OpenDroneID",
+    "version": "2.0.0",
+    "description": "ASTM F3411-19 / F3411-22 OpenDroneID core encoder",
+    "keywords": ["opendroneid", "remoteid", "astm", "drone"],
+    "license": "Apache-2.0",
+    "frameworks": "arduino",
+    "platforms": "espressif32",
+    "build": {
+        "srcFilter": ["+<*.c>", "+<*.cpp>"],
+        "includeDir": "."
+    }
+}

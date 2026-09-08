@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1.0" />
+<title>CS 538 - DRIP-Lite Remote ID Viewer</title>
+<style>
+  :root {
+    --bg:       #0b1220;
+    --panel:    #151d30;
+    --panel2:   #1c2540;
+    --text:     #e6e9f0;
+    --muted:    #8892a6;
+    --border:   #2a3350;
+    --green:    #23d160;
+    --yellow:   #ffdd57;
+    --red:      #ff3860;
+    --orange:   #ff8a00;
+    --blue:     #3298dc;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin:0; padding:0; background: var(--bg); color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    min-height: 100vh; }
+  header {
+    background: var(--panel);
+    padding: 14px 22px;
+    border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; justify-content: space-between;
+  }
+  header h1 { margin:0; font-size: 18px; letter-spacing: 0.5px; }
+  header .sub { color: var(--muted); font-size: 13px; margin-top: 2px; }
+  .status-badge {
+    padding: 5px 12px; border-radius: 6px; font-size: 12px;
+    background: #445; color: #bbc;
+  }
+  .status-badge.ok  { background: var(--green);  color: #062214; }
+  .status-badge.err { background: var(--red);    color: white;   }
+
+  main { padding: 18px; display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+    gap: 14px; }
+
+  .card {
+    background: var(--panel);
+    border: 2px solid var(--border);
+    border-radius: 10px;
+    padding: 14px 16px;
+    transition: border-color 0.3s, box-shadow 0.3s;
+  }
+  .card.trusted   { border-color: var(--green);  box-shadow: 0 0 15px rgba(35,209,96,0.15); }
+  .card.plainrid  { border-color: var(--yellow); }
+  .card.forged    { border-color: var(--red);    box-shadow: 0 0 20px rgba(255,56,96,0.25); }
+  .card.replayed  { border-color: var(--orange); }
+
+  .hdr { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+  .badge {
+    font-size: 11px; font-weight: 700; padding: 3px 8px;
+    border-radius: 4px; letter-spacing: 0.8px; text-transform: uppercase;
+  }
+  .badge.trusted   { background: var(--green);  color: #062214; }
+  .badge.plainrid  { background: var(--yellow); color: #3a3000; }
+  .badge.forged    { background: var(--red);    color: white;   }
+  .badge.replayed  { background: var(--orange); color: #2c1b00; }
+
+  .mac { font-family: "SF Mono", Menlo, monospace; font-size: 13px;
+    color: var(--muted); }
+
+  .field { font-size: 13px; margin: 2px 0; }
+  .field .k { color: var(--muted); display: inline-block; width: 90px; }
+  .field .v.mono { font-family: "SF Mono", Menlo, monospace; font-size: 12px; }
+
+  .sep { border-top: 1px dashed var(--border); margin: 8px 0; }
+
+  .pills { display: flex; gap: 6px; margin-top: 6px; flex-wrap: wrap; }
+  .pill {
+    font-size: 10.5px; padding: 2px 7px; border-radius: 10px;
+    background: var(--panel2); color: var(--muted); border: 1px solid var(--border);
+  }
+  .pill.on  { background: var(--green); color: #062214; border-color: var(--green); }
+  .pill.off { opacity: 0.5; }
+
+  .auth-line { margin-top: 6px; font-size: 12px; }
+  .auth-line .hmac { font-family: "SF Mono", Menlo, monospace; color: var(--muted); }
+
+  .empty { grid-column: 1/-1; text-align:center; padding: 40px;
+    color: var(--muted); font-size: 14px; line-height: 1.6; }
+
+  .legend {
+    padding: 12px 22px;
+    display: flex; gap: 14px; flex-wrap: wrap;
+    background: var(--panel);
+    border-top: 1px solid var(--border);
+    font-size: 12px;
+  }
+  .legend .item { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); }
+  .legend .dot  { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
+
+  #footer-status { padding: 8px 22px; font-size: 12px; color: var(--muted); border-top: 1px solid var(--border); }
+  #footer-status.err { color: var(--red); }
+</style>
+</head>
+<body>
+
+<header>
+  <div>
+    <div style="color: var(--blue); font-size: 12px; font-weight: 600; letter-spacing: 1px; text-transform: uppercase; margin-bottom: 4px;">CS 538 Applied Cryptography — Fall 2026</div>
+    <h1>DRIP-Lite Remote ID Viewer</h1>
+    <div class="sub">Python backend (bleak) · HMAC-SHA256 · WebSocket</div>
+  </div>
+  <div id="ws-status" class="status-badge">connecting...</div>
+</header>
+
+<main id="cards">
+  <div class="empty" id="empty">
+    Waiting for UAVs...<br>
+    <span style="font-size:12px">Power on the DRIP Signer firmware or the phantom simulator.</span>
+  </div>
+</main>
+
+<div class="legend">
+  <span class="item"><span class="dot" style="background:var(--green)"></span>TRUSTED — valid HMAC and fresh timestamp</span>
+  <span class="item"><span class="dot" style="background:var(--yellow)"></span>PLAIN RID — Remote ID without authentication</span>
+  <span class="item"><span class="dot" style="background:var(--red)"></span>FORGED — invalid HMAC (clone)</span>
+  <span class="item"><span class="dot" style="background:var(--orange)"></span>REPLAYED — timestamp outside freshness window</span>
+</div>
+
+<div id="footer-status">Waiting for WebSocket connection...</div>
+
+<script src="/viewer.js"></script>
+</body>
+</html>

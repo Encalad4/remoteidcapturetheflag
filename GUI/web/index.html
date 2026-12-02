@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Remote ID Capture-the-Flag</title>
+  <style>
+    :root { --bg:#0b1220; --panel:#151f33; --panel2:#1d2a43; --text:#e9eef7; --muted:#9aa8bd; --blue:#5eb4ff; --green:#45d483; --red:#ff6b7d; --border:#2d3c59; }
+    * { box-sizing:border-box; }
+    body { margin:0; background:radial-gradient(circle at top,#182a48 0,#0b1220 52%); color:var(--text); font:15px system-ui,-apple-system,Segoe UI,sans-serif; min-height:100vh; }
+    header { padding:28px max(20px,calc((100vw - 1120px)/2)); border-bottom:1px solid var(--border); background:#101a2cdd; }
+    h1 { margin:0 0 6px; font-size:28px; } h2 { margin:0 0 12px; font-size:19px; } h3 { margin:0 0 8px; font-size:16px; }
+    header p { color:var(--muted); margin:0; max-width:760px; }
+    main { max-width:1120px; margin:0 auto; padding:24px 20px 50px; display:grid; gap:18px; }
+    .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(260px,1fr)); gap:14px; }
+    .panel { background:linear-gradient(145deg,#17243a,#111b2d); border:1px solid var(--border); border-radius:14px; padding:18px; box-shadow:0 10px 28px #0003; }
+    .choice { display:block; border:1px solid var(--border); background:#111b2d; padding:12px; border-radius:9px; margin:8px 0; cursor:pointer; }
+    .choice:hover { border-color:var(--blue); } .choice input { margin-right:9px; accent-color:var(--blue); }
+    .project-card { cursor:pointer; } .project-card.selected { border-color:var(--blue); box-shadow:0 0 0 2px #5eb4ff33; }
+    .muted { color:var(--muted); } .status { display:inline-block; padding:5px 9px; border-radius:999px; background:var(--panel2); color:var(--muted); font-size:13px; }
+    .status.ok { background:#164b38; color:var(--green); } .status.bad { background:#4c1d2a; color:var(--red); }
+    select,button { font:inherit; } select { width:100%; padding:11px; color:var(--text); background:#0e1728; border:1px solid var(--border); border-radius:8px; }
+    button { border:0; border-radius:8px; padding:11px 17px; cursor:pointer; background:var(--blue); color:#061525; font-weight:700; } button:disabled { opacity:.45; cursor:not-allowed; }
+    .actions { display:flex; gap:10px; align-items:center; flex-wrap:wrap; } .feedback { min-height:22px; margin-top:6px; color:var(--red); } .feedback.correct { color:var(--green); }
+    pre { max-height:300px; overflow:auto; background:#08101d; border:1px solid var(--border); border-radius:8px; padding:14px; color:#c9d5e8; white-space:pre-wrap; }
+    .hidden { display:none; } .step { color:var(--blue); font-size:12px; letter-spacing:.12em; text-transform:uppercase; font-weight:700; margin-bottom:7px; }
+    @media (max-width:600px) { h1 {font-size:23px;} main {padding:16px 12px 40px;} }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Remote ID Capture-the-Flag</h1>
+    <p>Understand the identity, cloning, simulation, and authentication concepts before loading a controlled demonstration firmware.</p>
+  </header>
+  <main>
+    <section class="panel">
+      <div class="step">Step 1</div><h2>ESP32 connection</h2>
+      <div class="actions"><span id="deviceStatus" class="status">Checking serial ports…</span><button id="refreshBtn">Refresh</button></div>
+      <div id="deviceSelectWrap" class="hidden" style="margin-top:12px"><label for="port">Upload port</label><select id="port"></select></div>
+      <p id="deviceHint" class="muted"></p>
+    </section>
+
+    <section class="panel">
+      <div class="step">Step 2</div><h2>Choose a firmware demonstration</h2>
+      <div id="projects" class="grid"><p class="muted">Loading projects…</p></div>
+    </section>
+
+    <section id="quizPanel" class="panel hidden">
+      <div class="step">Step 3</div><h2 id="quizTitle">Configuration knowledge check</h2>
+      <p id="quizDescription" class="muted"></p>
+      <div id="questions"></div>
+      <div class="actions"><button id="checkBtn">Check answers</button><span id="overall" class="status">Not checked</span></div>
+    </section>
+
+    <section id="uploadPanel" class="panel hidden">
+      <div class="step">Step 4</div><h2>Upload</h2>
+      <p class="muted">The upload uses the repository’s existing PlatformIO project. Student answers do not change firmware parameters.</p>
+      <div class="actions"><button id="uploadBtn" disabled>Upload to ESP32</button><span id="uploadStatus" class="status">Complete the knowledge check first</span></div>
+      <pre id="output">Upload output will appear here.</pre>
+    </section>
+  </main>
+  <script>
+    const state = { projects: {}, project: null, answers: {}, valid: false, devices: [] };
+    const $ = id => document.getElementById(id);
+
+    async function getJSON(url, options) { const r = await fetch(url, options); const d = await r.json(); if (!r.ok) throw new Error(d.error || 'Request failed'); return d; }
+
+    async function refreshDevices() {
+      const data = await getJSON('/api/status'); state.devices = data.devices || [];
+      const select = $('port'); select.innerHTML = '';
+      state.devices.forEach(d => { const o = document.createElement('option'); o.value = d.port; o.textContent = `${d.port} — ${d.description}`; select.appendChild(o); });
+      $('deviceSelectWrap').classList.toggle('hidden', !state.devices.length);
+      $('deviceStatus').textContent = state.devices.length ? `${state.devices.length} serial device(s) detected` : 'No serial device detected';
+      $('deviceStatus').className = 'status ' + (state.devices.length ? 'ok' : 'bad');
+      $('deviceHint').textContent = state.devices.length ? 'Select the port connected to the ESP32.' : 'Connect the ESP32 by USB, then refresh.';
+      updateUploadButton();
+    }
+
+    function renderProjects() {
+      $('projects').innerHTML = '';
+      Object.entries(state.projects).forEach(([key,p]) => { const el = document.createElement('div'); el.className = 'panel project-card' + (key === state.project ? ' selected' : ''); el.innerHTML = `<h3>${p.name}</h3><p class="muted">${p.description}</p>`; el.onclick = () => chooseProject(key); $('projects').appendChild(el); });
+    }
+
+    function chooseProject(key) { state.project = key; state.answers = {}; state.valid = false; renderProjects(); const p = state.projects[key]; $('quizPanel').classList.remove('hidden'); $('uploadPanel').classList.remove('hidden'); $('quizTitle').textContent = `${p.name}: knowledge check`; $('quizDescription').textContent = p.description; $('questions').innerHTML = ''; p.questions.forEach(q => { const box = document.createElement('div'); box.className='question'; box.innerHTML = `<h3>${q.label}</h3><div>${q.choices.map(c => `<label class="choice"><input type="radio" name="${q.id}" value="${c.value}">${c.label}</label>`).join('')}</div><div id="feedback-${q.id}" class="feedback"></div>`; $('questions').appendChild(box); }); $('overall').textContent='Not checked'; $('overall').className='status'; $('uploadStatus').textContent='Complete the knowledge check first'; $('uploadBtn').disabled=true; window.scrollTo({top:$('quizPanel').offsetTop-12,behavior:'smooth'}); }
+
+    async function checkAnswers() { const p=state.projects[state.project]; state.answers={}; p.questions.forEach(q => { const selected=document.querySelector(`input[name="${q.id}"]:checked`); state.answers[q.id]=selected ? selected.value : null; }); const result=await getJSON('/api/validate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({project:state.project,answers:state.answers})}); state.valid=!!result.allCorrect; p.questions.forEach(q => { const f=$(`feedback-${q.id}`), x=result.fields[q.id]; f.textContent=x.message; f.className='feedback '+(x.correct?'correct':''); }); $('overall').textContent=state.valid?'All answers correct':'Review the highlighted answers'; $('overall').className='status '+(state.valid?'ok':'bad'); updateUploadButton(); }
+
+    function updateUploadButton() { $('uploadBtn').disabled=!(state.valid && state.devices.length && state.project); }
+
+    async function upload() { $('uploadBtn').disabled=true; $('uploadStatus').textContent='Starting upload…'; $('uploadStatus').className='status'; $('output').textContent=''; try { const d=await getJSON('/api/upload',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({project:state.project,board:$('board').value,port:$('port').value,answers:state.answers})}); watchJob(d.job.id); } catch(e) { $('uploadStatus').textContent=e.message; $('uploadStatus').className='status bad'; updateUploadButton(); } }
+
+    async function watchJob(id) { const timer=setInterval(async()=>{ const d=await getJSON('/api/jobs/'+id); const j=d.job; $('output').textContent=(j.output||[]).join('\n'); $('output').scrollTop=$('output').scrollHeight; if(j.status==='success'||j.status==='error'){clearInterval(timer); $('uploadStatus').textContent=j.message || (j.status==='success'?'Upload completed':'Upload failed'); $('uploadStatus').className='status '+(j.status==='success'?'ok':'bad'); updateUploadButton();}},500); }
+
+    async function init() { const d=await getJSON('/api/projects'); state.projects=d.projects; const extra=document.createElement('div'); extra.innerHTML='<label for="board">Board target</label><select id="board"><option value="v1_2">Heltec Wireless Tracker V1.2</option><option value="v4">Heltec WiFi LoRa 32 V4</option></select>'; $('uploadPanel').insertBefore(extra,$('uploadPanel').querySelector('.actions')); $('checkBtn').onclick=checkAnswers; $('uploadBtn').onclick=upload; $('refreshBtn').onclick=refreshDevices; renderProjects(); await refreshDevices(); }
+    init().catch(e => { $('deviceStatus').textContent=e.message; $('deviceStatus').className='status bad'; });
+  </script>
+</body>
+</html>
